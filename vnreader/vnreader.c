@@ -260,7 +260,7 @@ NTSTATUS DispatchControl(PDEVICE_OBJECT dev, PIRP irp)
         if (got > 0)
         {
             RtlCopyMemory((PVOID)(ULONG_PTR)r->Buf, tmp, got);
-            status = (got == r->Size) ? STATUS_SUCCESS : STATUS_PARTIAL_COPY;
+            status = STATUS_SUCCESS;
         }
         else if (NT_SUCCESS(status)) status = STATUS_PARTIAL_COPY;
 

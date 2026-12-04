@@ -144,7 +144,7 @@ int main(int argc, char **argv)
 
         printf("player %d mesh=%llx bones=%llx\n", i, (unsigned long long)m2, (unsigned long long)bones);
 
-        for (int b = 0; b < 140; b += 2)
+        for (int b = 0; b < 140; b++)
         {
             double t[3] = { 0 };
             if (!Rd(bones + (uint64_t)b * 0x60 + 0x20, t, 24)) continue;

@@ -27,20 +27,18 @@ typedef struct { double x, y, z, w; } Q4;
 #define R_WORLD_POV     0x170
 #define R_WORLD_VM      0x180
 #define R_WORLD_GS      0x1D0
-#define R_WORLD_FOV     0x37C
 #define R_GS_PLAYERS    0x290
 #define R_PS_PAWN       0x2F0
 #define R_PC_PAWN       0x2B8
+#define R_PC_FOV        0x37C
 #define R_PAWN_ROOT     0x100
 #define R_PAWN_MESH     0x2F8
 #define R_MESH_ROOT_OLD 0x108
 #define R_MESH_QUAT     0x1E0
 #define R_MESH_ROOT     0x200
-#define R_MESH_SCALE    0x220
 #define R_MESH_BONES    0x660
 #define R_MESH_BONES2   0x670
 #define BONE_STRIDE     0x60
-#define BONE_QUAT       0x00
 #define BONE_TRANS      0x20
 #define BONE_SCALE      0x40
 
@@ -49,12 +47,14 @@ typedef struct { double x, y, z, w; } Q4;
 #define SIDE            0.0
 #define FOV_V           88.0
 #define MAXR            700.0
-#define MINPX           20.0
+#define MINPX           10.0
 #define MAXSM           64
 #define MW              300
-#define MROWS           6
+#define MROWS           5
 
-#define TARGET_H        180.0
+#define MODEL_H         139.5
+#define TARGET_H        140.0
+#define BONE_MAX        250.0
 #define JUMP_POS        300.0
 #define JUMP_KEEP       3
 #define SELF_R          120.0
@@ -80,7 +80,6 @@ static int    g_dbgN = 0, g_dbgA = 0;
 static int    g_dbgS = 0;
 static double g_dbgD = -1.0, g_dbgH = 0.0, g_dbgW = 0.0, g_dbgB = 0.0;
 static int    g_dbgNV = 0;
-static double g_bsc = 1.00;
 static double g_dbgSP = 0.0, g_dbgFT = 1.0;
 static int    g_dbgSRC = 0;
 static double g_dbgFV = 0.0;
@@ -89,8 +88,7 @@ static V3     g_dbgR = { 0, 0, 0 };
 static int    g_sw = 0, g_sh = 0;
 static V3     g_eye, g_right, g_up, g_fwd;
 static double g_fov = FOV_V;
-static double g_sx = 0.0, g_sy = 0.0;
-static double g_yaw = 0.0, g_pitch = 0.0, g_yawr = 0.0;
+static double g_yaw = 0.0, g_pitch = 0.0;
 
 static V3     g_eyeS = { 0, 0, 0 };
 static int    g_eyeOK = 0, g_rejE = 0;
@@ -103,7 +101,7 @@ static HBITMAP g_bmp = NULL, g_old = NULL, g_blank = NULL;
 static RECT    g_mrect = { 0, 0, 0, 0 };
 static HFONT   g_font = NULL;
 
-static int  g_skel = 1, g_box = 1, g_text = 1, g_menu = 0, g_hover = -1, g_quit = 0;
+static int  g_skel = 1, g_text = 1, g_menu = 0, g_hover = -1, g_quit = 0;
 static int  g_di = 2;
 static const double g_dsteps[5] = { 100.0, 150.0, 250.0, 400.0, 600.0 };
 static const char*  g_dnames[5] = { "100 m", "150 m", "250 m", "400 m", "600 m" };
@@ -115,11 +113,11 @@ static int g_ci = 0;
 
 // spine 0-6, head 7, L arm 8-10, R arm 11-13, L leg 14-16, R leg 17-19
 static const int BIDX[NPT] = {
-    2, 3, 4, 5, 6, 7, 8, 66,
-    9, 10, 11,
-    37, 38, 39,
-    71, 72, 73,
-    78, 79, 80
+    2, 3, 4, 5, 6, 7, 8, 68,
+    9, 10, 12,
+    37, 39, 41,
+    71, 74, 76,
+    78, 81, 83
 };
 
 static const int SEGS[19][2] = {
@@ -214,8 +212,8 @@ static int w2s(const V3& p, double& ox, double& oy, double& dep)
     double x = d.x * g_right.x + d.y * g_right.y + d.z * g_right.z;
     double y = d.x * g_up.x + d.y * g_up.y + d.z * g_up.z;
     double f = (g_sh * 0.5) / tan(g_fov * 0.5 * D2R);
-    ox = g_sw * 0.5 + (x / z) * f + g_sx;
-    oy = g_sh * 0.5 - (y / z) * f + g_sy;
+    ox = g_sw * 0.5 + (x / z) * f;
+    oy = g_sh * 0.5 - (y / z) * f;
     dep = z;
     return 1;
 }
@@ -260,14 +258,13 @@ static void draw_menu(HDC dc)
     SetTextColor(dc, RGB(230, 236, 245));
     TextOutA(dc, x + 32, y + 8, "VENICE ESP", 10);
 
-    const char* names[MROWS] = { "skeleton", "box", "distance text", "max distance", "colour", "close" };
+    const char* names[MROWS] = { "skeleton", "distance text", "max distance", "colour", "close" };
     char vals[MROWS][24];
     sprintf_s(vals[0], "%s", g_skel ? "on" : "off");
-    sprintf_s(vals[1], "%s", g_box ? "on" : "off");
-    sprintf_s(vals[2], "%s", g_text ? "on" : "off");
-    sprintf_s(vals[3], "%s", g_dnames[g_di]);
-    sprintf_s(vals[4], "swatch");
-    sprintf_s(vals[5], "-");
+    sprintf_s(vals[1], "%s", g_text ? "on" : "off");
+    sprintf_s(vals[2], "%s", g_dnames[g_di]);
+    sprintf_s(vals[3], "swatch");
+    sprintf_s(vals[4], "-");
 
     for (int i = 0; i < MROWS; i++)
     {
@@ -283,7 +280,7 @@ static void draw_menu(HDC dc)
         }
         SetTextColor(dc, RGB(190, 198, 210));
         TextOutA(dc, x + 14, ry, names[i], (int)strlen(names[i]));
-        if (i == 4)
+        if (i == 3)
         {
             HBRUSH cb = CreateSolidBrush(g_cols[g_ci]);
             HPEN cp = CreatePen(PS_SOLID, 1, RGB(0, 0, 0));
@@ -320,11 +317,10 @@ static void menu_click()
     switch (g_hover)
     {
     case 0: g_skel = !g_skel; break;
-    case 1: g_box = !g_box; break;
-    case 2: g_text = !g_text; break;
-    case 3: g_di = (g_di + 1) % 5; break;
-    case 4: g_ci = (g_ci + 1) % 5; break;
-    case 5: g_quit = 1; break;
+    case 1: g_text = !g_text; break;
+    case 2: g_di = (g_di + 1) % 5; break;
+    case 3: g_ci = (g_ci + 1) % 5; break;
+    case 4: g_quit = 1; break;
     }
 }
 
@@ -399,10 +395,6 @@ int main(int argc, char** argv)
     {
         if (GetAsyncKeyState(VK_END) & 0x8000) break;
         if (GetAsyncKeyState(VK_F1) & 1) g_skel = !g_skel;
-        if (GetAsyncKeyState('B') & 1) g_box = !g_box;
-        if (GetAsyncKeyState(VK_INSERT) & 1) g_text = !g_text;
-        if (GetAsyncKeyState(VK_OEM_MINUS) & 1) { g_bsc -= 0.05; if (g_bsc < 0.50) g_bsc = 0.50; }
-        if (GetAsyncKeyState(VK_OEM_PLUS) & 1) { g_bsc += 0.05; if (g_bsc > 2.00) g_bsc = 2.00; }
         if (GetAsyncKeyState(VK_F2) & 1)
         {
             g_menu = !g_menu;
@@ -411,13 +403,6 @@ int main(int argc, char** argv)
             SetWindowLongA(g_wnd, GWL_EXSTYLE, ex);
             g_hover = -1;
         }
-        if (GetAsyncKeyState(VK_OEM_4) & 1) g_sx -= 2.0;
-        if (GetAsyncKeyState(VK_OEM_6) & 1) g_sx += 2.0;
-        if (GetAsyncKeyState(VK_OEM_COMMA) & 1) g_sy -= 2.0;
-        if (GetAsyncKeyState(VK_OEM_PERIOD) & 1) g_sy += 2.0;
-        if (GetAsyncKeyState('O') & 1) g_yawr -= 3.0;
-        if (GetAsyncKeyState('P') & 1) g_yawr += 3.0;
-        if (GetAsyncKeyState('L') & 1) { g_sx = 0; g_sy = 0; g_yawr = 0; g_bsc = 1.00; }
 
         if (g_menu)
         {
@@ -447,19 +432,22 @@ int main(int argc, char** argv)
             g_selfS = sr;
         }
 
-        double fv = 0.0;
-        if (rdd(world + R_WORLD_FOV, &fv, 8) && finite(fv) && fv > 0.40 && fv < 1.40)
+        float f4 = 0.0f;
+        double hf = 80.0;
+        g_dbgFV = 0.0;
+        rdd(pc + R_PC_FOV, &f4, 4);
+        if (finite(f4) && f4 > 0.40f && f4 < 1.40f)
         {
-            g_fov = fv * 90.0;
-            g_dbgFV = fv;
+            hf = f4 * 90.0;
+            g_dbgFV = f4;
         }
-        else
         {
-            g_fov = FOV_V;
-            g_dbgFV = 0.0;
+            double asp = (g_sh > 0) ? ((double)g_sw / (double)g_sh) : 1.7778;
+            if (asp < 1.0) asp = 1.0;
+            g_fov = 2.0 * atan(tan(hf * 0.5 * D2R) / asp) * R2D;
         }
-        if (g_fov < 40.0) g_fov = 40.0;
-        if (g_fov > 120.0) g_fov = 120.0;
+        if (g_fov < 20.0) g_fov = 20.0;
+        if (g_fov > 150.0) g_fov = 150.0;
 
         UINT64 vmP = 0;
         if (!rv(world + R_WORLD_VM, vmP) || !heapish(vmP)) { Sleep(4); continue; }
@@ -467,7 +455,7 @@ int main(int argc, char** argv)
         if (!rd(vmP, vm, sizeof(vm))) { Sleep(4); continue; }
         for (int k = 0; k < 16; k++) if (!finite(vm[k])) vm[k] = 0.0;
 
-        double yw = atan2(-vm[0], vm[2]);
+        double yw = atan2(vm[6], vm[2]);
         double pp = asin(vm[10] > 1.0 ? 1.0 : (vm[10] < -1.0 ? -1.0 : vm[10]));
         double cp = cos(pp), sp = sin(pp), cyw = cos(yw), syw = sin(yw);
 
@@ -475,18 +463,9 @@ int main(int argc, char** argv)
         g_right.x = -syw; g_right.y = cyw; g_right.z = 0.0;
         g_up.x = -sp * cyw; g_up.y = -sp * syw; g_up.z = cp;
 
-        if (g_yawr != 0.0)
-        {
-            double c = cos(g_yawr * D2R), s = sin(g_yawr * D2R);
-            double fx = g_fwd.x * c - g_fwd.y * s, fy = g_fwd.x * s + g_fwd.y * c;
-            double rx = g_right.x * c - g_right.y * s, ry = g_right.x * s + g_right.y * c;
-            g_fwd.x = fx; g_fwd.y = fy;
-            g_right.x = rx; g_right.y = ry;
-        }
-
-        g_yaw = atan2(g_fwd.y, g_fwd.x) / D2R;
+        g_yaw = atan2(g_fwd.y, g_fwd.x) * R2D;
         double pz = g_fwd.z > 1.0 ? 1.0 : (g_fwd.z < -1.0 ? -1.0 : g_fwd.z);
-        g_pitch = asin(pz) / D2R;
+        g_pitch = asin(pz) * R2D;
 
         double meye[3];
         meye[0] = -(vm[0] * vm[12] + vm[1] * vm[13] + vm[2] * vm[14]);
@@ -609,17 +588,7 @@ int main(int argc, char** argv)
                     if ((fabs(mroot.x) + fabs(mroot.y) + fabs(mroot.z)) < 100.0) continue;
                     if (first) g_dbgS = 3;
 
-                    V3 proot;
-                    int haveProot = 0;
-                    if (rdd(pawn + R_PAWN_ROOT, &proot, sizeof(proot)) &&
-                        finite(proot.x) && finite(proot.y) && finite(proot.z) &&
-                        (fabs(proot.x) + fabs(proot.y) + fabs(proot.z)) > 100.0)
-                    {
-                        double ddx = proot.x - mroot.x, ddy = proot.y - mroot.y, ddz = proot.z - mroot.z;
-                        if (sqrt(ddx * ddx + ddy * ddy + ddz * ddz) < 400.0) haveProot = 1;
-                    }
-
-                    V3 root = haveProot ? proot : mroot;
+                    V3 root = mroot;
                     if (first) g_dbgR = root;
 
                     if (g_selfOK)
@@ -636,7 +605,7 @@ int main(int argc, char** argv)
                     if (first)
                     {
                         g_dbgD = dm;
-                        g_dbgB = atan2(d0.y, d0.x) / D2R;
+                        g_dbgB = atan2(d0.y, d0.x) * R2D;
                         g_dbgS = 5;
                     }
                     if (dm > MAXR) continue;
@@ -676,9 +645,14 @@ int main(int argc, char** argv)
                         if (!finite(bs.y) || bs.y < 0.01 || bs.y > 10.0) bs.y = 1.0;
                         if (!finite(bs.z) || bs.z < 0.01 || bs.z > 10.0) bs.z = 1.0;
 
-                        bt[b].x = t.x * bs.x;
-                        bt[b].y = t.y * bs.y;
-                        bt[b].z = t.z * bs.z;
+                        V3 t2;
+                        t2.x = t.x * bs.x;
+                        t2.y = t.y * bs.y;
+                        t2.z = t.z * bs.z;
+
+                        if (sqrt(t2.x * t2.x + t2.y * t2.y + t2.z * t2.z) > BONE_MAX) continue;
+
+                        bt[b] = t2;
                         okb[b] = 1;
                         nv++;
                         if (bt[b].z < zlo) zlo = bt[b].z;
@@ -688,10 +662,7 @@ int main(int argc, char** argv)
                     if (nv < 6) continue;
 
                     double span = zhi - zlo;
-                    if (span < 5.0) span = 5.0;
-                    double ft = (TARGET_H * g_bsc) / span;
-                    if (ft < 0.35) ft = 0.35;
-                    if (ft > 4.00) ft = 4.00;
+                    double ft = TARGET_H / MODEL_H;
                     if (first) { g_dbgSP = span; g_dbgFT = ft; }
 
                     double px[NPT], py[NPT];
@@ -706,7 +677,7 @@ int main(int argc, char** argv)
                         V3 t;
                         t.x = bt[b].x * ft;
                         t.y = bt[b].y * ft;
-                        t.z = (bt[b].z - zlo) * ft;
+                        t.z = bt[b].z * ft;
 
                         V3 wv = qrot(mq, t);
                         V3 wp = { root.x + wv.x, root.y + wv.y, root.z + wv.z };
@@ -718,9 +689,6 @@ int main(int argc, char** argv)
                     }
                     if (first) g_dbgNV = nd;
                     if (nd < 6) continue;
-
-                    double rxs = 0.0, rys = 0.0, rds = 0.0;
-                    int rootVis = w2s(root, rxs, rys, rds);
 
                     double top = 1e9, bot = -1e9, lft = 1e9, rgt = -1e9;
                     for (int b = 0; b < NPT; b++)
@@ -766,67 +734,10 @@ int main(int argc, char** argv)
                     sm->have = 1;
                     sm->dist = dist;
 
-                    double btop = 1e9, bbot = -1e9, blft = 1e9, brgt = -1e9;
-                    for (int b = 0; b < NPT; b++)
-                    {
-                        if (!val[b]) continue;
-                        if (py[b] < btop) btop = py[b];
-                        if (py[b] > bbot) bbot = py[b];
-                        if (px[b] < blft) blft = px[b];
-                        if (px[b] > brgt) brgt = px[b];
-                    }
-
                     char buf[64];
                     int bl2 = sprintf_s(buf, "%.0fm", dm);
 
                     int bx = (int)hx, by = (int)hy;
-
-                    if (rootVis)
-                    {
-                        HPEN rp = CreatePen(PS_SOLID, 1, RGB(255, 40, 40));
-                        HGDIOBJ orp = SelectObject(dc, rp);
-                        seg(dc, (int)rxs - 7, (int)rys, (int)rxs + 7, (int)rys);
-                        seg(dc, (int)rxs, (int)rys - 7, (int)rxs, (int)rys + 7);
-                        SelectObject(dc, orp);
-                        DeleteObject(rp);
-                    }
-
-                    if (g_box)
-                    {
-                        double pad = (bbot - btop) * 0.04;
-                        if (pad < 2.0) pad = 2.0;
-                        int x1 = (int)(blft - pad), x2 = (int)(brgt + pad);
-                        int y1 = (int)(btop - pad), y2 = (int)bbot;
-                        int cw = (x2 - x1) / 4;
-                        int ch = (y2 - y1) / 4;
-                        if (cw < 3) cw = 3;
-                        if (ch < 3) ch = 3;
-
-                        HPEN bpen = CreatePen(PS_SOLID, 1, g_cols[g_ci]);
-                        HGDIOBJ ob2 = SelectObject(dc, GetStockObject(NULL_BRUSH));
-                        HGDIOBJ op2 = SelectObject(dc, bpen);
-
-                        seg(dc, x1, y1, x2, y1);
-                        seg(dc, x1, y2, x2, y2);
-                        seg(dc, x1, y1, x1, y2);
-                        seg(dc, x2, y1, x2, y2);
-
-                        HPEN tpen = CreatePen(PS_SOLID, 2, g_cols[g_ci]);
-                        SelectObject(dc, tpen);
-                        seg(dc, x1, y1, x1 + cw, y1);
-                        seg(dc, x1, y1, x1, y1 + ch);
-                        seg(dc, x2, y1, x2 - cw, y1);
-                        seg(dc, x2, y1, x2, y1 + ch);
-                        seg(dc, x1, y2, x1 + cw, y2);
-                        seg(dc, x1, y2, x1, y2 - ch);
-                        seg(dc, x2, y2, x2 - cw, y2);
-                        seg(dc, x2, y2, x2, y2 - ch);
-
-                        SelectObject(dc, ob2);
-                        SelectObject(dc, op2);
-                        DeleteObject(bpen);
-                        DeleteObject(tpen);
-                    }
 
                     if (g_skel)
                     {
@@ -880,9 +791,9 @@ int main(int argc, char** argv)
         if (t - g_dbgT > 250)
         {
             g_dbgT = t;
-            printf("src=%d fv=%.3f fov=%.0f acc=%d st=%d d=%.0f h=%.0f w=%.0f nv=%d sp=%.0f ft=%.2f root=%.0f,%.0f,%.0f\n",
+            printf("src=%d fv=%.3f fov=%.0f acc=%d st=%d d=%.0f h=%.0f w=%.0f nv=%d ft=%.2f root=%.0f,%.0f,%.0f\n",
                    g_dbgSRC, g_dbgFV, g_fov, g_dbgA, g_dbgS, g_dbgD, g_dbgH, g_dbgW, g_dbgNV,
-                   g_dbgSP, g_dbgFT,
+                   g_dbgFT,
                    g_dbgR.x, g_dbgR.y, g_dbgR.z);
         }
 
