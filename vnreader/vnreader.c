@@ -1,6 +1,15 @@
 #include <wdm.h>
 #include <ntddk.h>
 
+#ifndef MM_COPY_MEMORY_VIRTUAL
+#define MM_COPY_MEMORY_PHYSICAL 0x1
+#define MM_COPY_MEMORY_VIRTUAL  0x2
+typedef union _MM_COPY_ADDRESS {
+    PVOID VirtualAddress;
+    PHYSICAL_ADDRESS PhysicalAddress;
+} MM_COPY_ADDRESS;
+#endif
+
 #define SYM_NAME L"\\DosDevices\\vnreader"
 
 #define VN_MAGIC 0x564E5244
@@ -15,6 +24,9 @@
 #define IOCTL_WRITE  CTL_CODE(0x8000, 0x802, METHOD_BUFFERED, FILE_ANY_ACCESS)
 #define IOCTL_ALLOC  CTL_CODE(0x8000, 0x803, METHOD_BUFFERED, FILE_ANY_ACCESS)
 #define IOCTL_THREAD CTL_CODE(0x8000, 0x804, METHOD_BUFFERED, FILE_ANY_ACCESS)
+
+#define VN_TAG 'rDnV'
+#define MAX_XFER 0x100000
 
 typedef VOID (*VN_THREAD_START)(PVOID);
 
@@ -60,6 +72,7 @@ typedef struct _VN_PEB
 } VN_PEB, *PVN_PEB;
 
 NTKERNELAPI NTSTATUS MmCopyVirtualMemory(PEPROCESS, PVOID, PEPROCESS, PVOID, SIZE_T, KPROCESSOR_MODE, PSIZE_T);
+NTKERNELAPI NTSTATUS MmCopyMemory(PVOID, MM_COPY_ADDRESS, SIZE_T, ULONG, PSIZE_T);
 NTKERNELAPI PVOID PsGetProcessSectionBaseAddress(PEPROCESS);
 NTKERNELAPI PVN_PEB NTAPI PsGetProcessPeb(PEPROCESS);
 NTKERNELAPI NTSTATUS IoCreateDriver(PUNICODE_STRING, PDRIVER_INITIALIZE);
@@ -222,17 +235,36 @@ NTSTATUS DispatchControl(PDEVICE_OBJECT dev, PIRP irp)
     case IOCTL_READ:
     {
         READ_REQ *r = (READ_REQ *)in;
+        MM_COPY_ADDRESS src;
+        PVOID tmp;
+        SIZE_T got = 0;
+
         if (inLen < sizeof(READ_REQ)) { status = STATUS_BUFFER_TOO_SMALL; break; }
-        if (r->Size == 0) { status = STATUS_INVALID_PARAMETER; break; }
+        if (r->Size == 0 || r->Size > MAX_XFER) { status = STATUS_INVALID_PARAMETER; break; }
         if (r->Addr < 0x10000ULL || r->Addr >= 0x7FFFFFFFFFFFULL)
         { status = STATUS_INVALID_ADDRESS; break; }
+
         status = PsLookupProcessByProcessId((HANDLE)(ULONG_PTR)r->Pid, &proc);
         if (!NT_SUCCESS(status)) break;
-        done = 0;
-        status = MmCopyVirtualMemory(proc, (PVOID)(ULONG_PTR)r->Addr,
-                                     PsGetCurrentProcess(), (PVOID)(ULONG_PTR)r->Buf,
-                                     (SIZE_T)r->Size, KernelMode, &done);
-        if (done > 0) status = STATUS_SUCCESS;
+
+        tmp = ExAllocatePoolWithTag(NonPagedPool, r->Size, VN_TAG);
+        if (!tmp) { ObDereferenceObject(proc); status = STATUS_INSUFFICIENT_RESOURCES; break; }
+
+        RtlZeroMemory(&src, sizeof(src));
+        src.VirtualAddress = (PVOID)(ULONG_PTR)r->Addr;
+
+        KeStackAttachProcess(proc, &apc);
+        status = MmCopyMemory(tmp, src, (SIZE_T)r->Size, MM_COPY_MEMORY_VIRTUAL, &got);
+        KeUnstackDetachProcess(&apc);
+
+        if (got > 0)
+        {
+            RtlCopyMemory((PVOID)(ULONG_PTR)r->Buf, tmp, got);
+            status = (got == r->Size) ? STATUS_SUCCESS : STATUS_PARTIAL_COPY;
+        }
+        else if (NT_SUCCESS(status)) status = STATUS_PARTIAL_COPY;
+
+        ExFreePoolWithTag(tmp, VN_TAG);
         ObDereferenceObject(proc);
         break;
     }
@@ -240,7 +272,7 @@ NTSTATUS DispatchControl(PDEVICE_OBJECT dev, PIRP irp)
     {
         WRITE_REQ *r = (WRITE_REQ *)in;
         if (inLen < sizeof(WRITE_REQ)) { status = STATUS_BUFFER_TOO_SMALL; break; }
-        if (r->Size == 0) { status = STATUS_INVALID_PARAMETER; break; }
+        if (r->Size == 0 || r->Size > MAX_XFER) { status = STATUS_INVALID_PARAMETER; break; }
         if (r->Addr < 0x10000ULL || r->Addr >= 0x7FFFFFFFFFFFULL)
         { status = STATUS_INVALID_ADDRESS; break; }
         status = PsLookupProcessByProcessId((HANDLE)(ULONG_PTR)r->Pid, &proc);
