@@ -1,0 +1,8 @@
+CppSDK/
+**/SDK/
+**/x64/
+*.exe
+*.dll
+*.obj
+*.pdb
+*.log
